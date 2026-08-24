@@ -1,1008 +1,318 @@
-\# Meeting Automation System
+# Meeting Automation System
 
+An automated meeting management system built with Google Apps Script that connects Google Sheets, Gmail, and Google Calendar to manage meetings, notifications, reminders, and cancellation requests.
 
+## Overview
 
-An automated meeting management system built with Google Apps Script that handles meeting scheduling, email notifications, Google Calendar events, reminders, cancellation requests, and status tracking using Google Sheets.
+The system uses Google Sheets as the meeting database and Google Apps Script as the automation layer.
 
+It can:
 
+- Create Google Calendar events from meeting records
+- Send automated confirmation emails
+- Send meeting reminders
+- Monitor Gmail for cancellation requests
+- Identify the meeting associated with a participant's reply
+- Cancel scheduled Google Calendar events automatically
+- Update meeting status in Google Sheets
+- Maintain execution and automation logs
+- Prevent duplicate confirmation emails
 
-\## 🚀 Overview
-
-
-
-The Meeting Automation System reduces manual work involved in managing meetings.
-
-
-
-Meeting information is stored in Google Sheets, while Google Apps Script connects Gmail and Google Calendar to automatically process meeting events and participant responses.
-
-
-
-The system continuously checks meeting records and email responses to keep meeting status synchronized with real-world actions.
-
-
-
-\## ✨ Features
-
-
-
-\- 📅 Automated Google Calendar event creation
-
-\- 📧 Automated meeting confirmation emails
-
-\- ⏰ Time-based meeting processing
-
-\- 🔔 Automated reminder handling
-
-\- ❌ Cancellation request detection from email replies
-
-\- 🗓️ Automatic Google Calendar event cancellation
-
-\- 📊 Meeting status tracking through Google Sheets
-
-\- 📝 Automation event logging
-
-\- 🔍 Meeting identification using Meeting IDs
-
-\- 🛡️ Prevents duplicate confirmation emails
-
-\- 🔄 Periodic processing using time-driven triggers
-
-\- 📬 Gmail integration for detecting participant responses
-
-
-
-\## 🏗️ System Architecture
-
-
+## System Workflow
 
 ```text
+Google Sheets
+      |
+      v
+Google Apps Script
+      |
+      +-------------------+
+      |                   |
+      v                   v
+   Calendar             Gmail
+      |                   |
+      |             Participant Reply
+      |                   |
+      |                   v
+      |          Cancellation Detection
+      |                   |
+      +---------+---------+
+                |
+                v
+        Meeting ID Lookup
+                |
+                v
+        Check Meeting Status
+           /           \
+          /             \
+   Scheduled       Completed/Cancelled
+       |                    |
+       v                    v
+Cancel Calendar           Skip
+     Event
+       |
+       v
+Update Sheet -> Cancelled
+```
 
-&#x20;                   Google Sheets
+## Key Features
 
-&#x20;                        │
+### 1. Meeting Management
 
-&#x20;                        ▼
+Meeting details are maintained in Google Sheets.
 
-&#x20;                Google Apps Script
+| Column | Purpose |
+|---|---|
+| Meeting ID | Unique meeting identifier |
+| Name | Participant name |
+| Email | Participant email |
+| Meeting Date | Scheduled date |
+| Meeting Time | Scheduled time |
+| Meeting Link | Meeting URL |
+| Email Sent | Confirmation email status |
+| Reminder Sent | Reminder status |
+| Status | Current meeting status |
+| Created At | Meeting creation timestamp |
+| Calendar Event ID | Google Calendar event identifier |
 
-&#x20;                        │
+### 2. Calendar Automation
 
-&#x20;         ┌──────────────┼──────────────┐
+When a meeting is processed, the system creates a Google Calendar event using the meeting details and stores the generated Calendar Event ID in the spreadsheet.
 
-&#x20;         │              │              │
+### 3. Confirmation Emails
 
-&#x20;         ▼              ▼              ▼
+The system automatically sends a confirmation email containing the meeting details.
 
-&#x20;      Gmail          Calendar       Automation
+Before sending, it checks the `Email Sent` field so the same meeting does not receive duplicate confirmation emails.
 
-&#x20;     Service          Service          Logs
+### 4. Automated Reminders
 
-&#x20;         │              │              │
+A time-driven trigger periodically runs the meeting processing function and checks upcoming meetings to determine whether a reminder needs to be sent.
 
-&#x20;         ▼              ▼              ▼
+### 5. Cancellation Detection
 
-&#x20;  Participant      Meeting Event     Execution
+The system monitors Gmail for participant responses containing cancellation-related phrases such as:
 
-&#x20;   Responses        Management       Tracking
+- `can't attend`
+- `cannot attend`
+- `can't make it`
+- `cannot make it`
+- `please cancel`
+- `cancel the meeting`
 
-&#x20;         │
+Once a cancellation request is detected, the system extracts the Meeting ID from the email and looks up the corresponding meeting.
 
-&#x20;         ▼
+### 6. Cancellation Validation
 
-&#x20;  Cancellation Detection
+Before cancelling an event, the system checks the meeting status.
 
-&#x20;         │
+If the status is:
 
-&#x20;         ▼
+`Scheduled` → cancel the Google Calendar event and mark the meeting as `Cancelled`.
 
-&#x20;  Update Meeting Status
+If the status is:
 
-&#x20;         │
+`Completed` or `Cancelled` → skip the request.
 
-&#x20;         ▼
+This prevents already completed or cancelled meetings from being modified.
 
-&#x20;  Cancel Calendar Event
+## Example
 
+A participant replies:
 
-
-📋 Meeting Database
-
-
-
-Meeting information is stored in a Google Sheet.
-
-
-
-Column	Description
-
-Meeting ID	Unique identifier such as M001, M002, M003
-
-Name	Participant name
-
-Email	Participant email
-
-Meeting Date	Scheduled meeting date
-
-Meeting Time	Scheduled meeting time
-
-Meeting Link	Google Meet meeting link
-
-Email Sent	Tracks whether confirmation email was sent
-
-Reminder Sent	Tracks whether reminder was sent
-
-Status	Current meeting status
-
-Created At	Meeting creation timestamp
-
-Calendar Event ID	Google Calendar event identifier
-
-🔄 Workflow
-
-1\. Meeting Creation
-
-
-
-A meeting is added to the Google Sheets meeting database.
-
-
-
-Each meeting receives a unique Meeting ID such as:
-
-
-
-M001
-
-M002
-
-M003
-
-
-
-The system reads the meeting information from the spreadsheet.
-
-
-
-2\. Google Calendar Event Creation
-
-
-
-The automation creates a Google Calendar event using the meeting information.
-
-
-
-The event contains information such as:
-
-
-
-Meeting ID
-
-Participant name
-
-Participant email
-
-Meeting date
-
-Meeting time
-
-Meeting link
-
-
-
-The generated Calendar Event ID is stored in the spreadsheet.
-
-
-
-3\. Confirmation Email
-
-
-
-The participant receives an automated confirmation email containing the meeting details.
-
-
-
-Example:
-
-
-
-Meeting ID: M003
-
-Participant: Ridansh
-
-Meeting Date: 24/08/2026
-
-Meeting Time: 05:00 PM
-
-Meeting Link: https://meet.google.com/...
-
-
-
-The system checks the Email Sent field before sending the email.
-
-
-
-If the email has already been sent, the system avoids sending another confirmation email.
-
-
-
-This prevents duplicate notifications.
-
-
-
-4\. Time-Driven Processing
-
-
-
-A Google Apps Script time-driven trigger periodically executes the meeting processing function.
-
-
-
-The system checks the scheduled meeting time and determines what action should be performed.
-
-
-
-Example processing logs:
-
-
-
-Meeting M001 is approximately 30 minutes away.
-
-Meeting M002 is approximately 120 minutes away.
-
-Meeting M003 is approximately 5 minutes away.
-
-
-
-The system updates meeting status as appropriate.
-
-
-
-5\. Cancellation Detection
-
-
-
-The system monitors Gmail for participant responses.
-
-
-
-Cancellation messages can contain phrases such as:
-
-
-
-can't attend
-
-cannot attend
-
-can't make it
-
-cannot make it
-
-please cancel
-
-cancel the meeting
-
-
-
-The system detects these messages automatically.
-
-
-
-6\. Meeting ID Extraction
-
-
-
-After detecting a cancellation request, the system searches the email content for the Meeting ID.
-
-
-
-For example:
-
-
-
-Meeting ID: M005
-
-
-
-The automation extracts:
-
-
-
-M005
-
-
-
-This allows the system to determine exactly which meeting the participant wants to cancel.
-
-
-
-7\. Meeting Lookup
-
-
-
-The extracted Meeting ID is searched in the Google Sheets meeting database.
-
-
-
-The system retrieves:
-
-
-
-Participant name
-
-Participant email
-
-Meeting status
-
-Calendar Event ID
-
-
-
-Example:
-
-
-
-Meeting found: M005
-
-Name: Test Person
-
-Email: participant@example.com
-
-Status: Scheduled
-
-Calendar Event ID: ...
-
-8\. Cancellation Validation
-
-
-
-Before cancelling a meeting, the system checks its current status.
-
-
-
-If the meeting is:
-
-
-
-Scheduled
-
-
-
-the cancellation is processed.
-
-
-
-If the meeting has already been:
-
-
-
-Cancelled
-
-
-
-or:
-
-
-
-Completed
-
-
-
-the system skips it.
-
-
-
-Example:
-
-
-
-Cancellation request detected for M005
-
-Meeting found in Sheet: M005
-
-Current status: Scheduled
-
-
-
-After cancellation:
-
-
-
-Calendar event cancelled for M005
-
-Meeting M005 marked as Cancelled
-
-9\. Google Calendar Cancellation
-
-
-
-If a valid cancellation request is received for a scheduled meeting, the system uses the stored Calendar Event ID to cancel the corresponding Google Calendar event.
-
-
-
-The spreadsheet status is then updated from:
-
-
-
-Scheduled
-
-
-
-to:
-
-
-
-Cancelled
-
-
-
-This keeps the spreadsheet and Google Calendar synchronized.
-
-
-
-🧪 Example End-to-End Scenario
-
-
-
-Suppose the Google Sheet contains:
-
-
-
-Meeting ID: M005
-
-Participant: Test Person
-
-Status: Scheduled
-
-Calendar Event ID: <calendar-event-id>
-
-
-
-The participant replies:
-
-
-
+```text
 Sorry I can't attend the meeting.
-
 Please cancel it.
 
-
-
 Meeting ID: M005
+```
 
+The automation processes the request:
 
-
-The automation detects the cancellation request.
-
-
-
-Step 1 — Detect email
-
+```text
 Cancellation request detected for M005
-
-Step 2 — Find meeting
-
+        ↓
 Meeting found in Sheet: M005
-
+        ↓
 Current status: Scheduled
-
-Step 3 — Cancel Calendar event
-
+        ↓
 Calendar event cancelled for M005
+        ↓
+Meeting M005 marked as Cancelled
+```
 
-Step 4 — Update spreadsheet
+The Google Calendar event and Google Sheets record are therefore kept synchronized.
 
-Meeting M005 marked as Cancelled.
+## Automation & Logging
 
+The system uses Google Apps Script time-driven triggers for periodic processing.
 
+Typical execution logs include:
 
-The complete workflow therefore becomes:
-
-
-
-Participant Email
-
-&#x20;      ↓
-
-Cancellation Detection
-
-&#x20;      ↓
-
-Meeting ID Extraction
-
-&#x20;      ↓
-
-Google Sheets Lookup
-
-&#x20;      ↓
-
-Check Meeting Status
-
-&#x20;      ↓
-
-Scheduled?
-
-&#x20;  ↙          ↘
-
-&#x20;Yes           No
-
-&#x20; ↓             ↓
-
-Cancel       Skip
-
-Calendar     Processing
-
-Event
-
-&#x20; ↓
-
-Update Sheet
-
-&#x20; ↓
-
-Cancelled
-
-📊 Automation Logging
-
-
-
-The system maintains logs to make automated operations easier to monitor and debug.
-
-
-
-Examples of logged events include:
-
-
-
-Calendar Event Created
-
-Confirmation Email Sent
-
-Cancellation Request Detected
-
-Meeting Found
-
-Calendar Event Cancelled
-
-Meeting Marked as Cancelled
-
-Meeting Processing Completed
-
-
-
-Example execution log:
-
-
-
-Threads found: 15
-
-
-
+```text
 Cancellation request detected for M005
-
-
-
 Meeting found in Sheet: M005
-
-
-
 Current status: Scheduled
-
-
-
 Calendar event cancelled for M005
+Meeting M005 marked as Cancelled
+```
 
+Logging makes the automation easier to monitor, test, and debug.
 
+## Tech Stack
 
-Meeting M005 marked as Cancelled.
+- Google Apps Script
+- JavaScript
+- Google Sheets
+- Gmail
+- Google Calendar
+- Google Meet
+- Node.js
+- clasp
+- Git
+- GitHub
 
+## Project Structure
 
-
-These logs make it possible to trace the automation workflow and identify failures.
-
-
-
-🛠️ Tech Stack
-
-Backend / Automation
-
-Google Apps Script
-
-JavaScript
-
-Google Services
-
-Google Sheets
-
-Gmail
-
-Google Calendar
-
-Google Meet
-
-Development Tools
-
-Node.js
-
-clasp
-
-Git
-
-GitHub
-
-📁 Project Structure
-
-Meeting\_automation\_system/
-
-│
-
+```text
+Meeting_automation_system/
 ├── Code.js
-
 ├── appsscript.json
-
 ├── .clasp.json
-
 └── README.md
+```
 
-Code.js
+### Code.js
 
+Contains the main automation logic for:
 
+- Meeting processing
+- Calendar event creation
+- Confirmation emails
+- Reminders
+- Gmail cancellation detection
+- Meeting lookup
+- Calendar event cancellation
+- Status updates
+- Logging
 
-Contains the main automation logic including:
-
-
-
-Meeting processing
-
-Calendar event creation
-
-Confirmation emails
-
-Reminder processing
-
-Gmail cancellation detection
-
-Meeting lookup
-
-Calendar event cancellation
-
-Status updates
-
-Logging
-
-appsscript.json
-
-
+### appsscript.json
 
 Contains the Google Apps Script project configuration.
 
+### .clasp.json
 
+Contains the local clasp configuration used to synchronize the project with Google Apps Script.
 
-.clasp.json
+## Setup
 
+### Prerequisites
 
+- Google account
+- Google Sheets
+- Gmail
+- Google Calendar
+- Node.js
+- Git
+- Google Apps Script
+- clasp
 
-Contains the local configuration used by clasp to connect the local project with Google Apps Script.
+### Clone the Repository
 
+```bash
+git clone https://github.com/bhartithakran1/Meeting_automation_system.git
+cd Meeting_automation_system
+```
 
+### Install clasp
 
-⚙️ Setup
-
-Prerequisites
-
-
-
-You need:
-
-
-
-A Google account
-
-Google Sheets
-
-Gmail
-
-Google Calendar
-
-Google Apps Script
-
-Node.js
-
-Git
-
-clasp
-
-1\. Clone the Repository
-
-git clone https://github.com/bhartithakran1/Meeting\_automation\_system.git
-
-
-
-Navigate into the project:
-
-
-
-cd Meeting\_automation\_system
-
-2\. Install clasp
-
+```bash
 npm install -g @google/clasp
+```
 
-3\. Authenticate with Google
+### Authenticate with Google
 
+```bash
 clasp login
+```
 
+Sign in with the Google account that owns the Apps Script project.
 
+### Pull the Apps Script Project
 
-Sign in using the Google account that owns the Apps Script project.
-
-
-
-4\. Pull Apps Script Changes
-
+```bash
 clasp pull
+```
 
-5\. Push Local Changes
+After making local changes:
 
-
-
-After making changes locally:
-
-
-
+```bash
 clasp push
-
-
-
-This synchronizes the local project with Google Apps Script.
-
-
-
-🔐 Required Permissions
-
-
-
-The system requires authorization to access Google services used by the automation.
-
-
-
-Depending on the implemented functionality, permissions may include:
-
-
-
-Gmail
-
-Google Sheets
-
-Google Calendar
-
-Apps Script execution services
-
-
-
-Google will request authorization when the script is executed for the first time.
-
-
-
-⏱️ Automation
-
-
-
-The system uses Google Apps Script time-driven triggers to periodically execute the meeting processing workflow.
-
-
-
-This allows the system to operate automatically without requiring the user to manually run the script every time.
-
-
-
-Example:
-
-
-
-Time-Driven Trigger
-
-&#x20;       ↓
-
-processMeetings()
-
-&#x20;       ↓
-
-Read Meeting Data
-
-&#x20;       ↓
-
-Check Meeting Times
-
-&#x20;       ↓
-
-Send Required Notifications
-
-&#x20;       ↓
-
-Update Meeting Status
-
-🛡️ Reliability Considerations
-
-
-
-The system includes several checks to avoid unnecessary processing:
-
-
-
-Prevents duplicate confirmation emails
-
-Checks meeting status before cancellation
-
-Skips already completed meetings
-
-Skips already cancelled meetings
-
-Uses Meeting IDs to identify meetings
-
-Stores Calendar Event IDs for later operations
-
-Logs important automation events
-
-🚀 Future Improvements
-
-
-
-Potential future improvements include:
-
-
-
-🤖 More advanced email intent detection
-
-🔄 Automatic meeting rescheduling
-
-👥 Support for multiple participants
-
-⚠️ Meeting conflict detection
-
-📊 Web-based meeting analytics dashboard
-
-📈 Meeting statistics and reporting
-
-🔁 Retry handling for failed operations
-
-🌍 Improved timezone handling
-
-📧 Automated follow-up emails
-
-⚙️ Centralized configuration
-
-🔎 More robust cancellation-message matching
-
-🔐 Improved security and configuration management
-
-🌐 Web interface for creating and managing meetings
-
-🎯 Project Objective
-
-
-
-The primary objective of this project is to demonstrate how multiple cloud services can be integrated into an automated business workflow.
-
-
-
-Instead of manually:
-
-
-
-Creating calendar events
-
-Sending confirmation emails
-
-Checking participant responses
-
-Cancelling meetings
-
-Updating meeting records
-
-
-
-the system automates these operations using Google Apps Script.
-
-
-
-The project demonstrates practical concepts including:
-
-
-
-API/service integration
-
-Event-driven automation
-
-Scheduled task execution
-
-Email processing
-
-Data persistence
-
-Workflow automation
-
-State management
-
-Logging and monitoring
-
-Git-based development
-
-📌 Current Status
-
-
-
-The core meeting automation workflow is implemented and tested.
-
-
-
-Implemented
-
-&#x20;Google Sheets meeting database
-
-&#x20;Calendar event creation
-
-&#x20;Confirmation email automation
-
-&#x20;Time-driven meeting processing
-
-&#x20;Meeting status tracking
-
-&#x20;Gmail cancellation detection
-
-&#x20;Meeting ID extraction
-
-&#x20;Meeting lookup
-
-&#x20;Calendar event cancellation
-
-&#x20;Cancellation status updates
-
-&#x20;Automation logging
-
-&#x20;GitHub integration
-
-Planned
-
-&#x20;Advanced email intent detection
-
-&#x20;Automatic rescheduling
-
-&#x20;Meeting conflict detection
-
-&#x20;Analytics dashboard
-
-&#x20;Improved error handling
-
-&#x20;Additional notification workflows
-
-👩‍💻 Author
-
-
-
-Bharti Thakran
-
-
-
-B.Tech — Instrumentation \& Control Engineering
-
+```
+
+## Reliability
+
+The system includes safeguards such as:
+
+- Duplicate confirmation email prevention
+- Meeting status validation
+- Meeting ID-based lookup
+- Stored Calendar Event IDs
+- Skipping completed meetings
+- Skipping cancelled meetings
+- Execution logging
+
+## Current Status
+
+### Implemented
+
+- Google Sheets meeting database
+- Google Calendar event creation
+- Confirmation email automation
+- Reminder processing
+- Time-driven meeting processing
+- Meeting status tracking
+- Gmail cancellation detection
+- Meeting ID extraction
+- Meeting lookup
+- Calendar event cancellation
+- Cancellation status updates
+- Automation logging
+- GitHub integration
+
+### Future Improvements
+
+- Advanced email intent detection
+- Automatic meeting rescheduling
+- Multiple participant support
+- Meeting conflict detection
+- Analytics dashboard
+- Retry handling for failed operations
+- Improved timezone handling
+- Automated follow-up emails
+- Web interface for meeting management
+
+## Project Objective
+
+The project demonstrates how multiple Google services can be integrated into a practical business workflow.
+
+It showcases:
+
+- API and service integration
+- Workflow automation
+- Scheduled task execution
+- Email processing
+- Calendar automation
+- State management
+- Data persistence
+- Logging and monitoring
+- Git-based development
+
+## Author
+
+**Bharti Thakran**
+
+B.Tech — Instrumentation & Control Engineering  
 Netaji Subhas University of Technology (NSUT)
 
-
-
-GitHub:
-
-https://github.com/bhartithakran1
-
-
-
-⭐ Project
-
-
-
-If you find this project useful or interesting, consider giving the repository a star.
-
-
-
-
-
+GitHub: https://github.com/bhartithakran1
