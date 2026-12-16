@@ -7,6 +7,7 @@
  * Pages:
  *   .../exec                              booking page (public)
  *   .../exec?page=review&id=M023&key=...  approve / decline one request (organiser only)
+ *   .../exec?page=admin&key=...           admin dashboard (organiser only, see admin.gs)
  */
 
 // =============================================
@@ -18,6 +19,10 @@ function doGet(e) {
 
   if (params.page === "review") {
     return renderReviewPage(params.id, params.key);
+  }
+
+  if (params.page === "admin") {
+    return renderAdminPage(params.key);
   }
 
   const template = HtmlService.createTemplateFromFile("booking");
@@ -440,7 +445,8 @@ function notifyOrganiserOfRequest(meetingId, name, email, when, topic) {
     "Meeting ID: " + meetingId + "\n" +
     "When: " + when + " (IST)\n" +
     "Topic: " + (topic || "-") + "\n\n" +
-    (reviewUrl ? "Approve or decline: " + reviewUrl + "\n\n" : "") +
+    (reviewUrl ? "Approve or decline: " + reviewUrl + "\n" : "") +
+    (getAdminUrl() ? "Dashboard: " + getAdminUrl() + "\n\n" : "\n") +
     "If you don't answer within " + CONFIG.BOOKING.PENDING_EXPIRY_HOURS +
     " hours, the request expires and the slot is freed."
   );
