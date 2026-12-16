@@ -836,9 +836,15 @@ function getRepliesSheet() {
     sheet = spreadsheet.insertSheet(CONFIG.REPLIES_SHEET);
     sheet.appendRow([
       "Message ID", "Processed At", "From", "Meeting ID",
-      "Intent", "Confidence", "Method", "Action", "Email (start)"
+      "Intent", "Confidence", "Method", "Action", "Email (start)",
+      "Requested Time", "Done"
     ]);
     sheet.setFrozenRows(1);
+  }
+
+  // Sheets made before the dashboard: add the two newer headers
+  if (sheet.getRange(1, 10).getValue() === "") {
+    sheet.getRange(1, 10, 1, 2).setValues([["Requested Time", "Done"]]);
   }
 
   return sheet;
@@ -875,7 +881,9 @@ function recordReply(messageId, sender, meetingId, result, method, action, body)
     result && result.confidence !== null ? result.confidence : "-",
     method,
     action,
-    snippet
+    snippet,
+    result && result.newTime ? result.newTime : "",   // for reschedule requests
+    ""                                                  // "Done" (set from the dashboard)
   ]);
 }
 
