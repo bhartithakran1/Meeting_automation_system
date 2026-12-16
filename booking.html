@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #F6F7F9; font-family: Inter, system-ui, sans-serif; color: #0F172A; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+
+    .topbar { background: #FFFFFF; border-bottom: 1px solid #E2E8F0; }
+    .topbar-inner { max-width: 1120px; margin: 0 auto; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; font-family: 'Space Grotesk', Inter, sans-serif; font-weight: 600; font-size: 18px; }
+    .logo { width: 36px; height: 36px; border-radius: 10px; background: #0F766E; display: flex; align-items: center; justify-content: center; }
+    .muted { color: #475569; }
+
+    main { max-width: 1120px; margin: 0 auto; padding: 40px 24px 48px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+    .card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 28px; }
+    aside.card { flex: 1 1 300px; min-width: 0; }
+    section.card { flex: 999 1 560px; min-width: 0; }
+
+    .eyebrow { margin: 0 0 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #0F766E; }
+    h1 { margin: 0 0 12px; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 32px; line-height: 1.15; font-weight: 600; }
+    .intro { margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #475569; }
+    .facts { display: flex; flex-direction: column; gap: 14px; font-size: 15px; color: #334155; }
+    .fact { display: flex; gap: 10px; align-items: center; }
+    .next { margin-top: 28px; padding-top: 24px; border-top: 1px solid #E2E8F0; }
+    .next p { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+    .next ol { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.7; color: #475569; }
+
+    h2 { margin: 0 0 14px; font-size: 16px; font-weight: 600; }
+    .step + .step { margin-top: 28px; }
+    .sub { margin: -10px 0 14px; font-size: 14px; color: #475569; }
+
+    .dates { display: flex; flex-wrap: wrap; gap: 10px; }
+    .date { min-width: 64px; min-height: 60px; padding: 8px 10px; border-radius: 12px; text-align: center; background: #FFFFFF; color: #0F172A; border: 1px solid #CBD5E1; }
+    .date span { display: block; }
+    .date .d1 { font-size: 12px; font-weight: 500; }
+    .date .d2 { font-size: 18px; font-weight: 600; }
+    .date.selected { background: #0F766E; color: #FFFFFF; border-color: #0F766E; }
+
+    .times { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .time { min-height: 44px; border-radius: 10px; font-size: 15px; font-weight: 500; background: #FFFFFF; color: #0F766E; border: 1px solid #99F6E4; }
+    .time.selected { background: #0F766E; color: #FFFFFF; border-color: #0F766E; }
+    .time:disabled { background: #F1F5F9; color: #94A3B8; border: 1px dashed #CBD5E1; text-decoration: line-through; }
+
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; }
+    input { min-height: 44px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 10px; font-size: 15px; color: #0F172A; }
+    input:focus, button:focus-visible { outline: 2px solid #0F766E; outline-offset: 2px; }
+    .topic { margin-top: 14px; }
+    .hp { position: absolute; left: -9999px; }
+
+    .footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 20px; margin-top: 28px; border-top: 1px solid #E2E8F0; }
+    .footer p { margin: 0; font-size: 15px; color: #334155; }
+    .primary { min-height: 48px; padding: 0 28px; border-radius: 10px; border: none; font-size: 16px; font-weight: 600; background: #0F766E; color: #FFFFFF; }
+    .primary:disabled { background: #E2E8F0; color: #64748B; }
+    .error { margin: 14px 0 0; padding: 12px 14px; border-radius: 10px; background: #FEF2F2; color: #991B1B; font-size: 14px; }
+
+    .done { padding: 48px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .tick { width: 64px; height: 64px; border-radius: 50%; background: #CCFBF1; display: flex; align-items: center; justify-content: center; }
+    .done h2 { margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 28px; }
+    .done p { margin: 0; max-width: 440px; line-height: 1.6; }
+    .secondary { margin-top: 8px; min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid #CBD5E1; background: #FFFFFF; color: #0F172A; font-size: 15px; font-weight: 500; }
+
+    .loading { padding: 60px 0; text-align: center; color: #475569; }
+    .hidden { display: none !important; }
+    /* Text that depends on the approval setting (body data-approval="yes|no") */
+    body:not([data-approval="yes"]) .approval-only { display: none; }
+    body[data-approval="yes"] .instant-only { display: none; }
+    @media (max-width: 600px) {
+      main { padding: 20px 16px 40px; }
+      .card { padding: 20px; }
+      h1 { font-size: 26px; }
+      .primary { width: 100%; }
+      .times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body data-approval="<?= requireApproval ? 'yes' : 'no' ?>">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18"></path></svg></div>
+        Meeting Automation
+      </div>
+      <span class="muted" style="font-size: 14px">All times in India Standard Time (IST)</span>
+    </div>
+  </header>
+
+  <main>
+    <aside class="card">
+      <p class="eyebrow">Book a meeting with <?= hostName ?></p>
+      <h1><?= meetingTitle ?></h1>
+      <p class="intro approval-only">Pick a free slot and enter your details. You'll get an email as soon as your request is confirmed.</p>
+      <p class="intro instant-only">Pick a free slot and enter your details. Everything after that is automatic.</p>
+      <div class="facts">
+        <div class="fact"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><?= slotMinutes ?> minutes</div>
+        <div class="fact"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"></rect><path d="M16 10l6-3v10l-6-3"></path></svg>Google Meet link by email</div>
+        <div class="fact"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H5.5L4 18z"></path></svg><?= hoursText ?></div>
+      </div>
+      <div class="next">
+        <p>What happens next</p>
+        <ol>
+          <li class="approval-only"><?= hostName ?> reviews your request</li>
+          <li>Confirmation email and calendar invite</li>
+          <li>Reminder 1 hour before</li>
+          <li>Need to cancel or move it? Just reply to the email</li>
+        </ol>
+      </div>
+    </aside>
+
+    <section class="card" aria-live="polite">
+      <div id="loading" class="loading">Loading free times…</div>
+
+      <div id="done" class="done hidden">
+        <div class="tick"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></div>
+        <h2 id="doneTitle">Request sent!</h2>
+        <p id="doneWhen" style="font-size: 16px; color: #334155"></p>
+        <p id="doneText" class="muted" style="font-size: 15px"></p>
+        <button id="again" class="secondary" type="button">Book another slot</button>
+      </div>
+
+      <form id="form" class="hidden" novalidate>
+        <div class="step">
+          <h2>1. Choose a date</h2>
+          <div id="dates" class="dates" role="group" aria-label="Dates"></div>
+        </div>
+
+        <div class="step">
+          <h2>2. Choose a time</h2>
+          <p id="dateLabel" class="sub"></p>
+          <div id="times" class="times" role="group" aria-label="Times"></div>
+        </div>
+
+        <div class="step">
+          <h2>3. Your details</h2>
+          <div class="fields">
+            <label>Name <input id="name" type="text" autocomplete="name" placeholder="Riya Sharma" maxlength="80" required></label>
+            <label>Email <input id="email" type="email" autocomplete="email" placeholder="riya@example.com" maxlength="120" required></label>
+          </div>
+          <label class="topic">Topic (optional) <input id="topic" type="text" placeholder="What would you like to discuss?" maxlength="300"></label>
+          <label class="hp" aria-hidden="true">Website <input id="website" type="text" tabindex="-1" autocomplete="off"></label>
+        </div>
+
+        <p id="error" class="error hidden" role="alert"></p>
+
+        <div class="footer">
+          <p id="selection">Pick a time to continue</p>
+          <button id="submit" class="primary" type="submit" disabled>Book meeting</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    // Set by Apps Script on <body data-approval="yes|no">
+    var REQUIRE_APPROVAL = document.body.getAttribute("data-approval") === "yes";
+    var SUBMIT_TEXT = REQUIRE_APPROVAL ? "Request meeting" : "Book meeting";
+    var state = { days: [], dayIndex: 0, start: null };
+    document.getElementById("submit").textContent = SUBMIT_TEXT;
+
+    function $(id) { return document.getElementById(id); }
+    function show(id, visible) { $(id).classList.toggle("hidden", !visible); }
+
+    function load() {
+      show("loading", true); show("form", false); show("done", false);
+
+      // google.script.run only exists when Apps Script serves this page
+      if (typeof google === "undefined" || !google.script) {
+        $("loading").textContent = "This page only works when opened from the web app link (Deploy > Web app).";
+        return;
+      }
+
+      google.script.run
+        .withSuccessHandler(function (info) {
+          state.days = info.days || [];
+          state.start = null;
+          if (state.dayIndex >= state.days.length) state.dayIndex = 0;
+          show("loading", false);
+          if (state.days.length === 0) {
+            $("loading").textContent = "No free times in the next two weeks. Please check back later.";
+            show("loading", true);
+            return;
+          }
+          show("form", true);
+          render();
+        })
+        .withFailureHandler(function () {
+          $("loading").textContent = "Couldn't load free times. Please refresh the page.";
+        })
+        .getBookingInfo();
+    }
+
+    function render() {
+      var dates = $("dates");
+      dates.innerHTML = "";
+      state.days.forEach(function (day, i) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "date" + (i === state.dayIndex ? " selected" : "");
+        b.setAttribute("aria-pressed", i === state.dayIndex);
+        b.innerHTML = '<span class="d1"></span><span class="d2"></span>';
+        b.children[0].textContent = day.dayShort;
+        b.children[1].textContent = day.dayNum;
+        b.onclick = function () { state.dayIndex = i; state.start = null; render(); };
+        dates.appendChild(b);
+      });
+
+      var day = state.days[state.dayIndex];
+      $("dateLabel").textContent = day.longLabel + " · greyed-out times are already booked";
+
+      var times = $("times");
+      times.innerHTML = "";
+      day.slots.forEach(function (slot) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "time" + (slot.start === state.start ? " selected" : "");
+        b.textContent = slot.label;
+        b.disabled = !slot.free;
+        b.setAttribute("aria-pressed", slot.start === state.start);
+        b.onclick = function () { state.start = slot.start; render(); };
+        times.appendChild(b);
+      });
+
+      var chosen = day.slots.filter(function (s) { return s.start === state.start; })[0];
+      $("selection").textContent = chosen ? day.longLabel + " at " + chosen.label : "Pick a time to continue";
+      $("submit").disabled = !chosen;
+    }
+
+    $("form").onsubmit = function (event) {
+      event.preventDefault();
+      var name = $("name").value.trim();
+      var email = $("email").value.trim();
+
+      // Quick checks in the browser; the server checks everything again.
+      if (name.length < 2) return showError("Please enter your name.");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showError("Please enter a valid email address.");
+      if (!state.start) return showError("Please choose a time.");
+
+      showError("");
+      $("submit").disabled = true;
+      $("submit").textContent = REQUIRE_APPROVAL ? "Sending request…" : "Booking…";
+
+      google.script.run
+        .withSuccessHandler(function (result) {
+          $("submit").textContent = SUBMIT_TEXT;
+          if (!result.ok) {
+            showError(result.error);
+            $("submit").disabled = false;
+            if (result.refresh) load();
+            return;
+          }
+          $("doneTitle").textContent = result.requireApproval ? "Request sent!" : "You're booked!";
+          $("doneWhen").textContent = result.summary;
+          $("doneText").textContent = (result.requireApproval
+            ? "You'll get an email with the calendar invite once it's confirmed. "
+            : "A confirmation and calendar invite are on their way to your inbox. ")
+            + (result.meetingId ? "Meeting ID: " + result.meetingId : "");
+          show("form", false);
+          show("done", true);
+        })
+        .withFailureHandler(function () {
+          $("submit").textContent = SUBMIT_TEXT;
+          $("submit").disabled = false;
+          showError("Something went wrong. Please try again.");
+        })
+        .bookMeeting({
+          name: name,
+          email: email,
+          topic: $("topic").value.trim(),
+          website: $("website").value,
+          start: state.start
+        });
+    };
+
+    function showError(message) {
+      $("error").textContent = message;
+      show("error", !!message);
+    }
+
+    $("again").onclick = function () {
+      $("form").reset();
+      load();
+    };
+
+    load();
+  </script>
+</body>
+</html>
