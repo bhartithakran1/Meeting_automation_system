@@ -113,8 +113,8 @@ function processOneMeeting(sheet, row, displayRow, rowNumber, now) {
 
   const currentStatus = String(status).trim().toLowerCase();
 
-  // A cancelled or completed meeting needs no more work
-  if (currentStatus === "cancelled" || currentStatus === "completed") {
+  // Finished meetings need no more work
+  if (["cancelled", "completed", "declined", "expired"].indexOf(currentStatus) !== -1) {
     return;
   }
 
@@ -140,6 +140,13 @@ function processOneMeeting(sheet, row, displayRow, rowNumber, now) {
     "Meeting " + meetingId + " is approximately " +
     Math.round(minutesUntilMeeting) + " minutes away."
   );
+
+  // Waiting for the organiser's approval: no event or emails yet.
+  // Only check whether the request has expired.
+  if (currentStatus === "pending") {
+    expirePendingIfOld(sheet, row, rowNumber, meetingId, name, email, meetingDateTime, now);
+    return;
+  }
 
   // mark Completed when the meeting ENDS, not when it starts
   if (minutesUntilMeeting <= -CONFIG.MEETING_DURATION_MINUTES) {
