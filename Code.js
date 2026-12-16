@@ -5,6 +5,7 @@
 // =============================================
 
 const CONFIG = {
+  GEMINI_MODEL: "gemini-3.5-flash-lite",
   MEETINGS_SHEET: "Meetings",
   LOGS_SHEET: "Automation logs",
 
@@ -763,5 +764,104 @@ function testCancellationDetection() {
         " for meeting " + extractMeetingId(message.getSubject(), body)
       );
     });
+  });
+}
+// =============================================
+// AI EMAIL UNDERSTANDING (Day 3)
+// Sends an email to Gemini and gets back what the person wants.
+// Returns { intent, meetingId, newTime, confidence }
+// intent is one of: cancel, reschedule, confirm, question, other
+// =============================================
+
+function classifyEmailWithAI(emailText) {
+  // The API key is stored in Script Properties, NOT in the code,
+  // because the code is public on GitHub.
+  const apiKey = PropertiesService
+    .getScriptProperties()
+    .getProperty("GEMINI_API_KEY");
+
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is missing. Add it in Project Settings > Script Properties.");
+  }
+
+  const instructions =
+    "You read replies to meeting confirmation emails.\n" +
+    "Decide what the sender wants, based ONLY on the newest message they wrote. " +
+    "Ignore quoted older text (lines starting with '>' or after 'On ... wrote:').\n\n" +
+    "Return JSON with exactly these keys:\n" +
+    "- intent: one of \"cancel\", \"reschedule\", \"confirm\", \"question\", \"other\"\n" +
+    "- meetingId: the meeting ID like \"M005\" if it appears anywhere in the email, else null\n" +
+    "- newTime: the new date/time they ask for if intent is reschedule, as written, else null\n" +
+    "- confidence: a number from 0 to 1\n\n" +
+    "Examples:\n" +
+    "\"I can attend, no need to cancel the meeting\" -> confirm\n" +
+    "\"Something came up, I won't be able to join\" -> cancel\n" +
+    "\"Can we move it to 4 PM tomorrow?\" -> reschedule, newTime \"4 PM tomorrow\"";
+
+  const url =
+    "https://generativelanguage.googleapis.com/v1beta/models/" +
+    CONFIG.GEMINI_MODEL + ":generateContent";
+
+  const payload = {
+    contents: [{
+      parts: [{
+        // Limit length so very long email threads don't waste quota
+        text: instructions + "\n\nEMAIL:\n" + String(emailText).slice(0, 4000)
+      }]
+    }],
+    generationConfig: {
+      responseMimeType: "application/json",   // ask Gemini for pure JSON
+      temperature: 0                          // same input -> same answer
+    }
+  };
+
+  const response = UrlFetchApp.fetch(url, {
+    method: "post",
+    contentType: "application/json",
+    headers: { "x-goog-api-key": apiKey },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true        // let us read the error instead of crashing
+  });
+
+  const code = response.getResponseCode();
+
+  if (code !== 200) {
+    throw new Error("Gemini API error " + code + ": " + response.getContentText().slice(0, 300));
+  }
+
+  // Gemini's answer is inside candidates[0].content.parts[0].text
+  const data = JSON.parse(response.getContentText());
+  const answerText = data.candidates[0].content.parts[0].text;
+  const result = JSON.parse(answerText);
+
+  const allowed = ["cancel", "reschedule", "confirm", "question", "other"];
+  const intent = String(result.intent || "other").toLowerCase();
+
+  return {
+    intent: allowed.indexOf(intent) !== -1 ? intent : "other",
+    meetingId: result.meetingId ? normalizeMeetingId(result.meetingId) : null,
+    newTime: result.newTime || null,
+    confidence: Number(result.confidence) || 0
+  };
+}
+
+// Tries the AI on sample emails, including tricky ones that
+// fool the old keyword check. Safe: changes nothing.
+function testAI() {
+  const samples = [
+    "Sorry, I can't attend. Meeting ID: M005",
+    "I can attend, no need to cancel the meeting. Meeting ID: M006",
+    "Something urgent came up, I won't be able to join today. (M007)",
+    "Could we push it to 5 PM tomorrow instead? Meeting ID: M008",
+    "Thanks, see you then!",
+    "Is this meeting online or in person? Meeting ID: M009"
+  ];
+
+  samples.forEach(function (text) {
+    const result = classifyEmailWithAI(text);
+    Logger.log(
+      text + "\n   -> AI: " + JSON.stringify(result) +
+      "\n   -> Old keyword check says cancel: " + isCancellationRequest(text)
+    );
   });
 }
