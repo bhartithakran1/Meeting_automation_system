@@ -1,6 +1,74 @@
+// =============================================
+// CONFIGURATION
+// All settings in one place. Change values here,
+// not inside the functions.
+// =============================================
+
+const CONFIG = {
+  MEETINGS_SHEET: "Meetings",
+  LOGS_SHEET: "Automation logs",
+
+  NUM_COLUMNS: 12,                 // A to L
+  MEETING_DURATION_MINUTES: 60,    // length of each Calendar event
+  REMINDER_MINUTES_BEFORE: 60,     // send reminder when meeting is this close
+
+  // FIX (Bug 3 / 8): only look in the inbox (not Sent, Spam or Trash)
+  GMAIL_SEARCH: "in:inbox newer_than:2d",
+
+  CANCEL_PHRASES: [
+    "can't attend",
+    "cannot attend",
+    "can't make it",
+    "cannot make it",
+    "please cancel",
+    "cancel the meeting"
+  ]
+};
+
+// Column positions in the "values" array (0 = column A).
+// To write to the sheet, use COL.X + 1 (sheet columns start at 1).
+const COL = {
+  ID: 0,
+  NAME: 1,
+  EMAIL: 2,
+  DATE: 3,
+  TIME: 4,
+  LINK: 5,
+  EMAIL_SENT: 6,
+  REMINDER_SENT: 7,
+  STATUS: 8,
+  CREATED_AT: 9,
+  EVENT_ID: 10,
+  CANCEL_PROCESSED: 11
+};
+
+
+// =============================================
+// MAIN FUNCTION 1: PROCESS MEETINGS
+// Run by a time-driven trigger every few minutes.
+// =============================================
+
 function processMeetings() {
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Meetings");
+  // FIX (Safety): a lock stops two runs from working at the same time,
+  // which could otherwise send the same email twice.
+  const lock = LockService.getScriptLock();
+
+  if (!lock.tryLock(30000)) {
+    Logger.log("Another run is still working. Skipping this run.");
+    return;
+  }
+
+  try {
+    processAllMeetings();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function processAllMeetings() {
+  const sheet = SpreadsheetApp
+    .getActiveSpreadsheet()
+    .getSheetByName(CONFIG.MEETINGS_SHEET);
 
   const lastRow = sheet.getLastRow();
 
@@ -9,310 +77,308 @@ function processMeetings() {
     return;
   }
 
-  const data = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
+  const range = sheet.getRange(2, 1, lastRow - 1, CONFIG.NUM_COLUMNS);
+  const data = range.getValues();
+
+  // FIX (Bug 10): also read what the cells SHOW, used for the time column
+  const displayData = range.getDisplayValues();
+
   const now = new Date();
 
   for (let i = 0; i < data.length; i++) {
     const rowNumber = i + 2;
     const row = data[i];
 
-    const meetingId = row[0];
-    const name = row[1];
-    const email = row[2];
-    const meetingDate = row[3];
-    const meetingTime = row[4];
-    const meetingLink = row[5];
-    const emailSent = row[6];
-    const reminderSent = row[7];
-    const status = row[8];
-    const calendarEventId = row[10];
+    // FIX (Bug 4): if one row fails (e.g. a wrong email address),
+    // log the error and continue with the next row instead of
+    // stopping the whole run.
+    try {
+      processOneMeeting(sheet, row, displayData[i], rowNumber, now);
+    } catch (error) {
+      Logger.log("Row " + rowNumber + " failed: " + error.message);
 
-    // Skip empty rows
-    if (!meetingId && !name && !email) {
-      continue;
-    }
-
-    // Validate required fields
-    if (!meetingId || !name || !email || !meetingDate || !meetingTime) {
-      Logger.log(
-        "Row " + rowNumber + " skipped: missing required information."
-      );
-      continue;
-    }
-
-    // Create combined meeting date and time
-    const meetingDateTime = createMeetingDateTime(
-      meetingDate,
-      meetingTime
-    );
-
-    if (!meetingDateTime) {
-      Logger.log(
-        "Row " + rowNumber + " skipped: invalid date/time."
-      );
-      continue;
-    }
-
-    // Calculate minutes until meeting
-    const differenceMilliseconds =
-      meetingDateTime.getTime() - now.getTime();
-
-    const minutesUntilMeeting =
-      differenceMilliseconds / (1000 * 60);
-
-    Logger.log(
-      "Meeting " +
-      meetingId +
-      " is approximately " +
-      Math.round(minutesUntilMeeting) +
-      " minutes away."
-    );
-
-    // Update meeting status
-if (minutesUntilMeeting <= 0) {
-  sheet.getRange(rowNumber, 9).setValue("Completed");
-
-  Logger.log(
-    "Meeting " + meetingId + " marked as Completed."
-  );
-
-  logAutomationEvent(
-    meetingId,
-    "Meeting Completed",
-    email,
-    "Success",
-    "Meeting time has passed"
-  );
-
-  continue;
-} else {
-  sheet.getRange(rowNumber, 9).setValue("Scheduled");
-}
-// -----------------------------------------
-// CREATE CALENDAR EVENT
-// -----------------------------------------
-
-if (!calendarEventId) {
-
-  const eventId = createCalendarEvent(
-    meetingId,
-    name,
-    email,
-    meetingDateTime,
-    meetingLink
-  );
-
-  sheet.getRange(rowNumber, 11).setValue(eventId);
-
-  logAutomationEvent(
-    meetingId,
-    "Calendar Event Created",
-    email,
-    "Success",
-    "Calendar event created successfully"
-  );
-
-  Logger.log(
-    "Calendar event created for " + meetingId
-  );
-}
-
-
-    // -----------------------------------------
-    // SEND CONFIRMATION EMAIL
-    // -----------------------------------------
-
-    if (String(emailSent).toUpperCase() !== "YES") {
-
-      sendConfirmationEmail(
-  meetingId,
-  name,
-  email,
-  meetingDateTime,
-  meetingLink
-);
-
-      sheet.getRange(rowNumber, 7).setValue("YES");
-
-      Logger.log(
-        "Confirmation email sent to " + email
-      );
       logAutomationEvent(
-  meetingId,
-  "Confirmation Email",
-  email,
-  "Success",
-  "Confirmation email sent successfully"
-);
-    }
-
-    // -----------------------------------------
-    // SEND 1-HOUR REMINDER
-    // -----------------------------------------
-
-    if (
-      minutesUntilMeeting >= 55 &&
-      minutesUntilMeeting <= 65 &&
-      String(reminderSent).toUpperCase() !== "YES"
-    ) {
-
-      sendReminderEmail(
-        name,
-        email,
-        meetingDateTime,
-        meetingLink
+        normalizeMeetingId(row[COL.ID]),
+        "Processing Error",
+        row[COL.EMAIL],
+        "Failed",
+        "Row " + rowNumber + ": " + error.message
       );
-
-      sheet.getRange(rowNumber, 8).setValue("YES");
-
-      Logger.log(
-        "1-hour reminder sent to " + email
-      );
-      logAutomationEvent(
-  meetingId,
-  "1-Hour Reminder",
-  email,
-  "Success",
-  "1-hour reminder sent successfully"
-);
     }
   }
 
   Logger.log("Meeting processing completed.");
-
 }
+
+function processOneMeeting(sheet, row, displayRow, rowNumber, now) {
+  const meetingId = normalizeMeetingId(row[COL.ID]);
+  const name = row[COL.NAME];
+  const email = String(row[COL.EMAIL]).trim();
+  const meetingDate = row[COL.DATE];
+  const meetingTime = row[COL.TIME];
+  const meetingLink = row[COL.LINK];
+  const emailSent = row[COL.EMAIL_SENT];
+  const reminderSent = row[COL.REMINDER_SENT];
+  const status = row[COL.STATUS];
+  const calendarEventId = row[COL.EVENT_ID];
+
+  // Skip empty rows
+  if (!meetingId && !name && !email) {
+    return;
+  }
+
+  // Validate required fields
+  if (!meetingId || !name || !email || !meetingDate || !meetingTime) {
+    Logger.log("Row " + rowNumber + " skipped: missing required information.");
+    return;
+  }
+
+  // -----------------------------------------
+  // STATUS CHECK (Bug 1 fix)
+  // -----------------------------------------
+
+  const currentStatus = String(status).trim().toLowerCase();
+
+  // A cancelled or completed meeting needs no more work
+  if (currentStatus === "cancelled" || currentStatus === "completed") {
+    return;
+  }
+
+  // -----------------------------------------
+  // WORK OUT THE MEETING TIME
+  // -----------------------------------------
+
+  const meetingDateTime = createMeetingDateTime(
+    meetingDate,
+    meetingTime,
+    displayRow[COL.TIME]
+  );
+
+  if (!meetingDateTime) {
+    Logger.log("Row " + rowNumber + " skipped: invalid date/time.");
+    return;
+  }
+
+  const minutesUntilMeeting =
+    (meetingDateTime.getTime() - now.getTime()) / (1000 * 60);
+
+  Logger.log(
+    "Meeting " + meetingId + " is approximately " +
+    Math.round(minutesUntilMeeting) + " minutes away."
+  );
+
+  // FIX (Bug 12): mark Completed when the meeting ENDS, not when it starts
+  if (minutesUntilMeeting <= -CONFIG.MEETING_DURATION_MINUTES) {
+    sheet.getRange(rowNumber, COL.STATUS + 1).setValue("Completed");
+    Logger.log("Meeting " + meetingId + " marked as Completed.");
+    logAutomationEvent(meetingId, "Meeting Completed", email, "Success", "Meeting time has passed");
+    return;
+  }
+
+  // Meeting is happening right now: nothing to send
+  if (minutesUntilMeeting <= 0) {
+    return;
+  }
+
+  // New meeting: set status to Scheduled (only when empty)
+  if (currentStatus === "") {
+    sheet.getRange(rowNumber, COL.STATUS + 1).setValue("Scheduled");
+  }
+
+  // -----------------------------------------
+  // CREATE CALENDAR EVENT (once)
+  // -----------------------------------------
+
+  if (!calendarEventId) {
+    const eventId = createCalendarEvent(
+      meetingId,
+      name,
+      email,
+      meetingDateTime,
+      meetingLink
+    );
+
+    sheet.getRange(rowNumber, COL.EVENT_ID + 1).setValue(eventId);
+
+    logAutomationEvent(meetingId, "Calendar Event Created", email, "Success", "Calendar event created successfully");
+    Logger.log("Calendar event created for " + meetingId);
+  }
+
+  // -----------------------------------------
+  // SEND CONFIRMATION EMAIL (once)
+  // -----------------------------------------
+
+  if (String(emailSent).toUpperCase() !== "YES") {
+    sendConfirmationEmail(meetingId, name, email, meetingDateTime, meetingLink);
+
+    sheet.getRange(rowNumber, COL.EMAIL_SENT + 1).setValue("YES");
+
+    Logger.log("Confirmation email sent to " + email);
+    logAutomationEvent(meetingId, "Confirmation Email", email, "Success", "Confirmation email sent successfully");
+  }
+
+  // -----------------------------------------
+  // SEND REMINDER (once)
+  // FIX (Bug 9): instead of a narrow 55-65 minute window, send it
+  // on the first run when the meeting is within 60 minutes. A late
+  // or skipped trigger run can no longer make us miss the reminder.
+  // -----------------------------------------
+
+  if (
+    minutesUntilMeeting <= CONFIG.REMINDER_MINUTES_BEFORE &&
+    String(reminderSent).toUpperCase() !== "YES"
+  ) {
+    sendReminderEmail(meetingId, name, email, meetingDateTime, meetingLink);
+
+    sheet.getRange(rowNumber, COL.REMINDER_SENT + 1).setValue("YES");
+
+    Logger.log("Reminder sent to " + email);
+    logAutomationEvent(meetingId, "Reminder", email, "Success", "Reminder sent successfully");
+  }
+}
+
 
 // =============================================
 // CREATE MEETING DATE + TIME
+// Returns a Date, or null if the date/time is invalid.
 // =============================================
 
-function createMeetingDateTime(meetingDate, meetingTime) {
-
+function createMeetingDateTime(meetingDate, meetingTime, displayTime) {
   let day;
   let month;
   let year;
 
   // -----------------------------------------
-  // HANDLE MEETING DATE
+  // DATE
   // -----------------------------------------
 
   if (meetingDate instanceof Date) {
-
     day = meetingDate.getDate();
     month = meetingDate.getMonth();
     year = meetingDate.getFullYear();
-
   } else {
-
-    // Handle text such as 24/08/2026
-    const dateParts = String(meetingDate)
-      .trim()
-      .split("/");
+    // Text such as 24/08/2026
+    const dateParts = String(meetingDate).trim().split("/");
 
     if (dateParts.length !== 3) {
       return null;
     }
 
     day = Number(dateParts[0]);
-    month = Number(dateParts[1]) - 1;
+    month = Number(dateParts[1]) - 1;   // JavaScript months start at 0
     year = Number(dateParts[2]);
   }
 
   // -----------------------------------------
-  // HANDLE MEETING TIME
+  // TIME
+  // FIX (Bug 10): a time cell stored as a real time value is read
+  // from what the cell SHOWS (e.g. "3:00 PM"). Reading the raw value
+  // can be a few minutes off because of old 1899 time-zone offsets.
   // -----------------------------------------
 
-  let hours;
-  let minutes;
+  let timeParts = null;
 
   if (meetingTime instanceof Date) {
+    timeParts = parseTimeText(displayTime);
 
-    hours = meetingTime.getHours();
-    minutes = meetingTime.getMinutes();
-
+    // Fallback: use the raw value if the shown text can't be read
+    if (!timeParts) {
+      timeParts = {
+        hours: meetingTime.getHours(),
+        minutes: meetingTime.getMinutes()
+      };
+    }
   } else {
+    timeParts = parseTimeText(meetingTime);
+  }
 
-    // Handle text such as 12:30 PM
-    const timeString = String(meetingTime)
-      .trim()
-      .toUpperCase()
-      .replace(/\./g, "");
-
-    const timeMatch = timeString.match(
-      /^(\d{1,2}):(\d{2})\s*(AM|PM)$/
-    );
-
-    if (!timeMatch) {
-      return null;
-    }
-
-    hours = Number(timeMatch[1]);
-    minutes = Number(timeMatch[2]);
-
-    const period = timeMatch[3];
-
-    if (period === "PM" && hours !== 12) {
-      hours += 12;
-    }
-
-    if (period === "AM" && hours === 12) {
-      hours = 0;
-    }
+  if (!timeParts) {
+    return null;
   }
 
   // -----------------------------------------
-  // CREATE FINAL DATE + TIME
+  // BUILD AND VALIDATE
   // -----------------------------------------
 
   const meetingDateTime = new Date(
-    year,
-    month,
-    day,
-    hours,
-    minutes,
-    0,
-    0
+    year, month, day,
+    timeParts.hours, timeParts.minutes, 0, 0
   );
 
-  // Validate
   if (isNaN(meetingDateTime.getTime())) {
+    return null;
+  }
+
+  // FIX (Bug 11): JavaScript silently turns 31/02 into 3 March.
+  // If the day or month changed, the date was invalid.
+  if (
+    meetingDateTime.getDate() !== day ||
+    meetingDateTime.getMonth() !== month
+  ) {
     return null;
   }
 
   return meetingDateTime;
 }
 
-// =============================================
-// SEND CONFIRMATION EMAIL
+// Reads times like "3:00 PM", "03:00:00 PM", "15:00" or "15:00:00".
+// Returns { hours, minutes } in 24-hour format, or null.
+function parseTimeText(text) {
+  const timeString = String(text || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\./g, "");      // "p.m." → "PM"
+
+  const match = timeString.match(
+    /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const period = match[3];          // "AM", "PM" or undefined
+
+  if (minutes > 59) {
+    return null;
+  }
+
+  if (period) {
+    // 12-hour format
+    if (hours < 1 || hours > 12) return null;
+    if (period === "PM" && hours !== 12) hours += 12;
+    if (period === "AM" && hours === 12) hours = 0;
+  } else {
+    // FIX (Bug 11): 24-hour format such as 14:30 is now accepted
+    if (hours > 23) return null;
+  }
+
+  return { hours: hours, minutes: minutes };
+}
+
 
 // =============================================
-function sendConfirmationEmail(
-  meetingId,
-  name,
-  email,
-  meetingDateTime,
-  meetingLink
-) {
+// EMAILS
+// =============================================
 
+function sendConfirmationEmail(meetingId, name, email, meetingDateTime, meetingLink) {
   const timezone = Session.getScriptTimeZone();
 
-  const formattedDate = Utilities.formatDate(
-    meetingDateTime,
-    timezone,
-    "dd/MM/yyyy"
-  );
-
-  const formattedTime = Utilities.formatDate(
-    meetingDateTime,
-    timezone,
-    "hh:mm a"
-  );
+  const formattedDate = Utilities.formatDate(meetingDateTime, timezone, "dd/MM/yyyy");
+  const formattedTime = Utilities.formatDate(meetingDateTime, timezone, "hh:mm a");
 
   const subject = "Meeting Confirmation - " + meetingId;
 
+  // FIX (Bug 7): the Meeting ID is now in the email body too, so it
+  // appears in the quoted text when the participant clicks Reply.
+  // (Careful: never put cancellation phrases in our own emails,
+  // or the script would detect them in quoted replies.)
   const body =
     "Hi " + name + ",\n\n" +
     "This is a confirmation for your upcoming meeting.\n\n" +
+    "Meeting ID: " + meetingId + "\n" +
     "Date: " + formattedDate + "\n" +
     "Time: " + formattedTime + "\n" +
     "Meeting Link: " + meetingLink + "\n\n" +
@@ -320,44 +386,22 @@ function sendConfirmationEmail(
     "Best regards,\n" +
     "Meeting Automation System";
 
-  GmailApp.sendEmail(
-    email,
-    subject,
-    body
-  );
+  GmailApp.sendEmail(email, subject, body);
 }
 
-
-// =============================================
-// SEND REMINDER EMAIL
-// =============================================
-
-function sendReminderEmail(
-  name,
-  email,
-  meetingDateTime,
-  meetingLink
-) {
-
+function sendReminderEmail(meetingId, name, email, meetingDateTime, meetingLink) {
   const timezone = Session.getScriptTimeZone();
 
-  const formattedDate = Utilities.formatDate(
-    meetingDateTime,
-    timezone,
-    "dd/MM/yyyy"
-  );
+  const formattedDate = Utilities.formatDate(meetingDateTime, timezone, "dd/MM/yyyy");
+  const formattedTime = Utilities.formatDate(meetingDateTime, timezone, "hh:mm a");
 
-  const formattedTime = Utilities.formatDate(
-    meetingDateTime,
-    timezone,
-    "hh:mm a"
-  );
-
-  const subject = "Meeting Reminder - 1 Hour";
+  // FIX (Bug 7): Meeting ID added to the subject and body
+  const subject = "Meeting Reminder - " + meetingId;
 
   const body =
     "Hi " + name + ",\n\n" +
-    "This is a reminder that you have a meeting in approximately 1 hour.\n\n" +
+    "This is a reminder that your meeting starts soon.\n\n" +
+    "Meeting ID: " + meetingId + "\n" +
     "Date: " + formattedDate + "\n" +
     "Time: " + formattedTime + "\n" +
     "Meeting Link: " + meetingLink + "\n\n" +
@@ -365,60 +409,20 @@ function sendReminderEmail(
     "Best regards,\n" +
     "Meeting Automation System";
 
-  GmailApp.sendEmail(
-    email,
-    subject,
-    body
-  );
+  GmailApp.sendEmail(email, subject, body);
 }
-function debugMeetingTime() {
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Meetings");
 
-  const cell = sheet.getRange("E2");
 
-  Logger.log("Spreadsheet: " + spreadsheet.getName());
-  Logger.log("Spreadsheet URL: " + spreadsheet.getUrl());
+// =============================================
+// CALENDAR
+// =============================================
 
-  Logger.log("Cell: " + cell.getA1Notation());
-
-  Logger.log("RAW VALUE: " + cell.getValue());
-  Logger.log("DISPLAY VALUE: " + cell.getDisplayValue());
-  Logger.log("FORMULA: " + cell.getFormula());
-
-  Logger.log(
-    "TIMEZONE: " + spreadsheet.getSpreadsheetTimeZone()
-  );}
-  function logAutomationEvent(meetingId, event, email, status, details) {
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Automation logs");
-
-  if (!sheet) {
-    Logger.log("Automation logs sheet not found.");
-    return;
-  }
-
-  sheet.appendRow([
-    new Date(),
-    meetingId,
-    event,
-    email,
-    status,
-    details
-  ]);
-}
-function createCalendarEvent(
-  meetingId,
-  name,
-  email,
-  meetingDateTime,
-  meetingLink
-) {
+function createCalendarEvent(meetingId, name, email, meetingDateTime, meetingLink) {
   const calendar = CalendarApp.getDefaultCalendar();
 
   const startTime = new Date(meetingDateTime);
   const endTime = new Date(
-    startTime.getTime() + 60 * 60 * 1000
+    startTime.getTime() + CONFIG.MEETING_DURATION_MINUTES * 60 * 1000
   );
 
   const title = "Meeting - " + meetingId;
@@ -429,307 +433,61 @@ function createCalendarEvent(
     "Email: " + email + "\n" +
     "Meeting Link: " + meetingLink;
 
-  const event = calendar.createEvent(
-    title,
-    startTime,
-    endTime,
-    {
-      description: description,
-      guests: email,
-      sendInvites: true
-    }
-  );
+  const event = calendar.createEvent(title, startTime, endTime, {
+    description: description,
+    guests: email,
+    sendInvites: true
+  });
 
-  Logger.log(
-    "Calendar event created: " + event.getId()
-  );
+  Logger.log("Calendar event created: " + event.getId());
 
   return event.getId();
 }
-function testCalendarEvent() {
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Meetings");
 
-  // Use M002 (row 3) for testing
-  const row = sheet.getRange(3, 1, 1, 10).getValues()[0];
 
-  const meetingId = row[0];
-  const name = row[1];
-  const email = row[2];
-  const meetingDate = row[3];
-  const meetingTime = row[4];
-  const meetingLink = row[5];
+// =============================================
+// LOGGING
+// =============================================
 
-  const meetingDateTime = createMeetingDateTime(
-    meetingDate,
-    meetingTime
-  );
+function logAutomationEvent(meetingId, event, email, status, details) {
+  const sheet = SpreadsheetApp
+    .getActiveSpreadsheet()
+    .getSheetByName(CONFIG.LOGS_SHEET);
 
-  if (!meetingDateTime) {
-    Logger.log("Invalid meeting date/time.");
+  if (!sheet) {
+    Logger.log("Automation logs sheet not found.");
     return;
   }
 
-  const eventId = createCalendarEvent(
-    meetingId,
-    name,
-    email,
-    meetingDateTime,
-    meetingLink
-  );
-
-  Logger.log("TEST SUCCESS");
-  Logger.log("Calendar Event ID: " + eventId);
+  sheet.appendRow([new Date(), meetingId, event, email, status, details]);
 }
-function testCancellationDetection() {
-  const threads = GmailApp.search(
-    'in:anywhere newer_than:1d'
-  );
 
-  Logger.log("Threads found: " + threads.length);
 
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Meetings");
+// =============================================
+// MAIN FUNCTION 2: PROCESS CANCELLATION EMAILS
+// Run by a time-driven trigger every few minutes.
+// =============================================
 
-  const lastRow = sheet.getLastRow();
-  const data = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
-
-  for (let i = 0; i < threads.length; i++) {
-
-    const messages = threads[i].getMessages();
-
-    for (let j = 0; j < messages.length; j++) {
-
-      const message = messages[j];
-      const body = message.getPlainBody().toLowerCase();
-
-      const isCancellation =
-        body.includes("can't attend") ||
-        body.includes("cannot attend") ||
-        body.includes("can't make it") ||
-        body.includes("cannot make it") ||
-        body.includes("please cancel") ||
-        body.includes("cancel the meeting");
-
-      if (!isCancellation) {
-        continue;
-      }
-
-      Logger.log("CANCELLATION MESSAGE FOUND");
-
-      const fullBody = message.getPlainBody();
-
-      const meetingIdMatch = fullBody.match(
-        /Meeting ID:\s*(M\d+)/i
-      );
-
-      if (!meetingIdMatch) {
-        Logger.log("Could not identify Meeting ID.");
-        continue;
-      }
-
-      const meetingId = meetingIdMatch[1];
-
-      Logger.log(
-        "Meeting ID detected: " + meetingId
-      );
-
-      // FIND MEETING IN SHEET
-      for (let k = 0; k < data.length; k++) {
-
-        const row = data[k];
-
-        const currentMeetingId = row[0];
-        const status = row[8];
-
-        if (currentMeetingId === meetingId) {
-
-          Logger.log(
-            "Meeting found in sheet: " + meetingId
-          );
-
-          Logger.log(
-            "Current status: " + status
-          );
-
-          // ONLY PROCESS SCHEDULED MEETINGS
-          if (String(status).toLowerCase() !== "scheduled") {
-
-            Logger.log(
-              "Skipping " + meetingId +
-              " because its status is not Scheduled."
-            );
-
-            break;
-          }
-
-          Logger.log(
-            "Cancellation request detected for " + meetingId
-          );
-
-          break;
-        }
-      }
-    }
-  }
-}
-function testCancellationLookup() {
-  const meetingId = "M003";
-
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Meetings");
-
-  const lastRow = sheet.getLastRow();
-  const data = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
-
-  for (let i = 0; i < data.length; i++) {
-
-    const row = data[i];
-
-    const currentMeetingId = row[0];
-    const name = row[1];
-    const email = row[2];
-    const status = row[8];
-    const calendarEventId = row[10];
-
-    if (currentMeetingId === meetingId) {
-
-      Logger.log("Meeting found: " + meetingId);
-      Logger.log("Name: " + name);
-      Logger.log("Email: " + email);
-      Logger.log("Status: " + status);
-      Logger.log(
-        "Calendar Event ID: " + calendarEventId
-      );
-
-      return;
-    }
-  }
-
-  Logger.log(
-    "Meeting " + meetingId + " was not found."
-  );
-}
-function cancelMeeting(meetingId) {
-
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Meetings");
-
-  const lastRow = sheet.getLastRow();
-
-  if (lastRow < 2) {
-    Logger.log("No meetings found.");
-    return;
-  }
-
-  const data = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
-
-  for (let i = 0; i < data.length; i++) {
-
-    const row = data[i];
-
-    const currentMeetingId = row[0];
-    const name = row[1];
-    const email = row[2];
-    const status = row[8];
-    const calendarEventId = row[10];
-
-    if (currentMeetingId !== meetingId) {
-      continue;
-    }
-
-    Logger.log("Meeting found: " + meetingId);
-
-    // Only cancel scheduled meetings
-    if (String(status).toLowerCase() !== "scheduled") {
-      Logger.log(
-        "Meeting " + meetingId +
-        " is not Scheduled. Skipping cancellation."
-      );
-      return;
-    }
-
-    // Make sure Calendar Event ID exists
-    if (!calendarEventId) {
-      Logger.log(
-        "No Calendar Event ID found for " + meetingId
-      );
-      return;
-    }
-
-    try {
-
-      const calendar = CalendarApp.getDefaultCalendar();
-
-      const event = calendar.getEventById(calendarEventId);
-
-      if (event) {
-
-        event.deleteEvent();
-
-        Logger.log(
-          "Calendar event cancelled for " + meetingId
-        );
-
-      } else {
-
-        Logger.log(
-          "Calendar event not found for " + meetingId
-        );
-
-      }
-
-      // Update Sheet status
-      sheet
-        .getRange(i + 2, 9)
-        .setValue("Cancelled");
-
-      Logger.log(
-        "Meeting " + meetingId +
-        " marked as Cancelled."
-      );
-
-      // Log automation event
-      logAutomationEvent(
-        meetingId,
-        "Meeting Cancelled",
-        email,
-        "Success",
-        "Meeting cancelled after participant requested cancellation"
-      );
-
-      return;
-
-    } catch (error) {
-
-      Logger.log(
-        "Cancellation failed for " +
-        meetingId + ": " + error.message
-      );
-
-      logAutomationEvent(
-        meetingId,
-        "Meeting Cancellation",
-        email,
-        "Failed",
-        error.message
-      );
-
-      return;
-    }
-  }
-
-  Logger.log(
-    "Meeting " + meetingId + " was not found."
-  );
-}
-function testCancelMeeting() {
-  cancelMeeting("M005");
-}
 function processCancellationEmails() {
+  // Same lock as processMeetings, so the two never edit the sheet at once
+  const lock = LockService.getScriptLock();
 
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName("Meetings");
+  if (!lock.tryLock(30000)) {
+    Logger.log("Another run is still working. Skipping this run.");
+    return;
+  }
+
+  try {
+    processAllCancellationEmails();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function processAllCancellationEmails() {
+  const sheet = SpreadsheetApp
+    .getActiveSpreadsheet()
+    .getSheetByName(CONFIG.MEETINGS_SHEET);
 
   const lastRow = sheet.getLastRow();
 
@@ -738,109 +496,272 @@ function processCancellationEmails() {
     return;
   }
 
-  const data = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+  const data = sheet.getRange(2, 1, lastRow - 1, CONFIG.NUM_COLUMNS).getValues();
 
-  const threads = GmailApp.search(
-    'in:anywhere newer_than:1d'
-  );
-
+  const threads = GmailApp.search(CONFIG.GMAIL_SEARCH);
   Logger.log("Threads found: " + threads.length);
 
   for (let i = 0; i < threads.length; i++) {
-
     const messages = threads[i].getMessages();
 
     for (let j = 0; j < messages.length; j++) {
-
       const message = messages[j];
       const body = message.getPlainBody();
 
-      const lowerBody = body.toLowerCase();
-
-      const isCancellation =
-        lowerBody.includes("can't attend") ||
-        lowerBody.includes("cannot attend") ||
-        lowerBody.includes("can't make it") ||
-        lowerBody.includes("cannot make it") ||
-        lowerBody.includes("please cancel") ||
-        lowerBody.includes("cancel the meeting");
-
-      if (!isCancellation) {
+      // Step 1: is this a cancellation request?
+      if (!isCancellationRequest(body)) {
         continue;
       }
 
-      const meetingIdMatch = body.match(
-        /Meeting ID:\s*(M\d+)/i
-      );
+      // Step 2: which meeting? (body first, then subject)
+      const meetingId = extractMeetingId(message.getSubject(), body);
 
-      if (!meetingIdMatch) {
+      if (!meetingId) {
+        Logger.log("Cancellation found but Meeting ID could not be identified.");
+        continue;
+      }
+
+      Logger.log("Cancellation request detected for " + meetingId);
+
+      // Step 3: find the meeting in the sheet
+      const k = findMeetingIndex(data, meetingId);
+
+      if (k === -1) {
+        Logger.log("Meeting " + meetingId + " was not found in the sheet.");
+        continue;
+      }
+
+      const row = data[k];
+
+      // Already handled?
+      if (String(row[COL.CANCEL_PROCESSED]).toUpperCase() === "YES") {
+        continue;
+      }
+
+      // Only scheduled meetings can be cancelled
+      if (String(row[COL.STATUS]).trim().toLowerCase() !== "scheduled") {
+        Logger.log("Skipping " + meetingId + " because status is " + row[COL.STATUS]);
+        continue;
+      }
+
+      // FIX (Bug 3): only the participant of THIS meeting may cancel it
+      const sender = extractEmailAddress(message.getFrom());
+      const participant = String(row[COL.EMAIL]).trim().toLowerCase();
+
+      if (sender !== participant) {
         Logger.log(
-          "Cancellation found but Meeting ID could not be identified."
+          "Ignored cancellation for " + meetingId +
+          ": sent by " + sender + ", but participant is " + participant
         );
         continue;
       }
 
-      const meetingId = meetingIdMatch[1];
+      // Step 4: cancel it
+      // FIX (Bug 2): only mark as processed if cancellation really worked
+      const cancelled = cancelMeeting(meetingId);
 
-      Logger.log(
-        "Cancellation request detected for " + meetingId
-      );
+      if (cancelled) {
+        sheet.getRange(k + 2, COL.CANCEL_PROCESSED + 1).setValue("YES");
 
-      // Find meeting in Sheet
-      for (let k = 0; k < data.length; k++) {
+        // Keep our in-memory copy up to date too, so a second
+        // email about the same meeting in this run is skipped
+        row[COL.STATUS] = "Cancelled";
+        row[COL.CANCEL_PROCESSED] = "YES";
 
-        const row = data[k];
-
-        const currentMeetingId = row[0];
-        const email = row[2];
-        const status = row[8];
-        const cancellationProcessed = row[11];
-
-        if (currentMeetingId !== meetingId) {
-          continue;
-        }
-
-        Logger.log(
-          "Meeting found in Sheet: " + meetingId
-        );
-
-        // Don't process the same cancellation twice
-        if (
-          String(cancellationProcessed).toUpperCase() === "YES"
-        ) {
-          Logger.log(
-            "Cancellation already processed for " + meetingId
-          );
-          break;
-        }
-
-        // Only cancel scheduled meetings
-        if (
-          String(status).toLowerCase() !== "scheduled"
-        ) {
-          Logger.log(
-            "Skipping " + meetingId +
-            " because status is " + status
-          );
-          break;
-        }
-
-        // Cancel the meeting
-        cancelMeeting(meetingId);
-
-        // Mark cancellation as processed
-        sheet
-          .getRange(k + 2, 12)
-          .setValue("YES");
-
-        Logger.log(
-          "Cancellation processed for " + meetingId
-        );
-
-        break;
+        Logger.log("Cancellation processed for " + meetingId);
+      } else {
+        Logger.log("Cancellation FAILED for " + meetingId + " - will retry on next run.");
       }
     }
   }
 
   Logger.log("Cancellation processing completed.");
+}
+
+
+// =============================================
+// CANCEL A MEETING
+// Returns true if the meeting is now cancelled, false if it failed.
+// =============================================
+
+function cancelMeeting(meetingId) {
+  meetingId = normalizeMeetingId(meetingId);
+
+  const sheet = SpreadsheetApp
+    .getActiveSpreadsheet()
+    .getSheetByName(CONFIG.MEETINGS_SHEET);
+
+  const lastRow = sheet.getLastRow();
+
+  if (lastRow < 2) {
+    Logger.log("No meetings found.");
+    return false;
+  }
+
+  const data = sheet.getRange(2, 1, lastRow - 1, CONFIG.NUM_COLUMNS).getValues();
+  const i = findMeetingIndex(data, meetingId);
+
+  if (i === -1) {
+    Logger.log("Meeting " + meetingId + " was not found.");
+    return false;
+  }
+
+  const row = data[i];
+  const email = row[COL.EMAIL];
+  const status = row[COL.STATUS];
+  const calendarEventId = row[COL.EVENT_ID];
+
+  Logger.log("Meeting found: " + meetingId);
+
+  // Only cancel scheduled meetings
+  if (String(status).trim().toLowerCase() !== "scheduled") {
+    Logger.log("Meeting " + meetingId + " is not Scheduled. Skipping cancellation.");
+    return false;
+  }
+
+  try {
+    if (calendarEventId) {
+      const event = CalendarApp.getDefaultCalendar().getEventById(calendarEventId);
+
+      if (event) {
+        event.deleteEvent();
+        Logger.log("Calendar event cancelled for " + meetingId);
+      } else {
+        Logger.log("Calendar event already gone for " + meetingId);
+      }
+    } else {
+      // No event was ever created, so there is nothing to delete.
+      // The meeting itself can still be cancelled.
+      Logger.log("No Calendar Event ID for " + meetingId + ". Nothing to delete.");
+    }
+
+    sheet.getRange(i + 2, COL.STATUS + 1).setValue("Cancelled");
+
+    Logger.log("Meeting " + meetingId + " marked as Cancelled.");
+
+    logAutomationEvent(
+      meetingId,
+      "Meeting Cancelled",
+      email,
+      "Success",
+      "Meeting cancelled after participant requested cancellation"
+    );
+
+    return true;
+
+  } catch (error) {
+    Logger.log("Cancellation failed for " + meetingId + ": " + error.message);
+    logAutomationEvent(meetingId, "Meeting Cancellation", email, "Failed", error.message);
+    return false;
+  }
+}
+
+
+// =============================================
+// SMALL HELPER FUNCTIONS
+// =============================================
+
+// " m005 " → "M005"
+// FIX (Bug 6): IDs are always compared in the same format
+function normalizeMeetingId(value) {
+  return String(value || "").trim().toUpperCase();
+}
+
+// Returns the array index of the meeting, or -1 if not found
+function findMeetingIndex(data, meetingId) {
+  const target = normalizeMeetingId(meetingId);
+
+  for (let i = 0; i < data.length; i++) {
+    if (normalizeMeetingId(data[i][COL.ID]) === target) {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
+// FIX (Bug 8): phones often type a curly apostrophe (can’t).
+// Turn all apostrophe types into a normal one before checking.
+function isCancellationRequest(body) {
+  const text = String(body)
+    .toLowerCase()
+    .replace(/[‘’`´]/g, "'");
+
+  return CONFIG.CANCEL_PHRASES.some(function (phrase) {
+    return text.includes(phrase);
+  });
+}
+
+// Looks for "Meeting ID: M005" in the body, then "M005" in the subject
+// (e.g. "Re: Meeting Confirmation - M005"). Returns "M005" or null.
+function extractMeetingId(subject, body) {
+  const bodyMatch = String(body).match(/Meeting ID:\s*(M\d+)/i);
+  if (bodyMatch) {
+    return normalizeMeetingId(bodyMatch[1]);
+  }
+
+  const subjectMatch = String(subject).match(/\b(M\d+)\b/i);
+  if (subjectMatch) {
+    return normalizeMeetingId(subjectMatch[1]);
+  }
+
+  return null;
+}
+
+// "Riya Sharma <Riya@Gmail.com>" → "riya@gmail.com"
+function extractEmailAddress(fromField) {
+  const text = String(fromField);
+  const match = text.match(/<([^>]+)>/);
+  return (match ? match[1] : text).trim().toLowerCase();
+}
+
+
+// =============================================
+// TEST AND DEBUG FUNCTIONS
+// (to be moved to tests.gs on Day 5)
+// =============================================
+
+function debugMeetingTime() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = spreadsheet.getSheetByName(CONFIG.MEETINGS_SHEET);
+  const cell = sheet.getRange("E2");
+
+  Logger.log("Spreadsheet: " + spreadsheet.getName());
+  Logger.log("Cell: " + cell.getA1Notation());
+  Logger.log("RAW VALUE: " + cell.getValue());
+  Logger.log("DISPLAY VALUE: " + cell.getDisplayValue());
+  Logger.log("FORMULA: " + cell.getFormula());
+  Logger.log("SHEET TIMEZONE: " + spreadsheet.getSpreadsheetTimeZone());
+  Logger.log("SCRIPT TIMEZONE: " + Session.getScriptTimeZone());
+}
+
+// Checks the helper functions without touching Gmail, Calendar or the sheet.
+function testHelpers() {
+  Logger.log(parseTimeText("3:00 PM"));          // {hours=15, minutes=0}
+  Logger.log(parseTimeText("12:30 am"));         // {hours=0, minutes=30}
+  Logger.log(parseTimeText("14:30"));            // {hours=14, minutes=30}
+  Logger.log(parseTimeText("25:00"));            // null
+  Logger.log(createMeetingDateTime("31/02/2026", "3:00 PM"));   // null
+  Logger.log(normalizeMeetingId(" m005 "));      // M005
+  Logger.log(isCancellationRequest("Sorry, I can’t attend"));   // true
+  Logger.log(extractMeetingId("Re: Meeting Confirmation - m007", "Sorry"));   // M007
+  Logger.log(extractEmailAddress("Riya <Riya@Gmail.com>"));    // riya@gmail.com
+}
+
+// Shows what WOULD be cancelled, without cancelling anything
+function testCancellationDetection() {
+  const threads = GmailApp.search(CONFIG.GMAIL_SEARCH);
+  Logger.log("Threads found: " + threads.length);
+
+  threads.forEach(function (thread) {
+    thread.getMessages().forEach(function (message) {
+      const body = message.getPlainBody();
+      if (!isCancellationRequest(body)) return;
+
+      Logger.log(
+        "Cancellation from " + extractEmailAddress(message.getFrom()) +
+        " for meeting " + extractMeetingId(message.getSubject(), body)
+      );
+    });
+  });
 }
