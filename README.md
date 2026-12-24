@@ -1,11 +1,21 @@
 # Meeting Automation System
 
-A full-stack meeting scheduler built on **Google Apps Script**. People book a slot on a public page, the organiser approves it from a private dashboard, and the system handles the rest: Calendar events, confirmations, reminders, and replies. An **AI (Gemini)** reads participants' email replies to work out whether they want to cancel, reschedule, confirm, or ask a question.
+A full-stack meeting scheduler built on **[Google Apps Script](https://developers.google.com/apps-script)**. People book a slot on a public page, the organiser approves it from a private dashboard, and the system handles the rest: Calendar events, confirmations, reminders, and replies. An **AI ([Gemini](https://ai.google.dev/gemini-api/docs))** reads participants' email replies to work out whether they want to cancel, reschedule, confirm, or ask a question.
 
-No servers, no paid tools: everything runs on Google Sheets, Gmail, Calendar and Apps Script.
+No servers, no paid tools: everything runs on [Google Sheets](https://workspace.google.com/products/sheets/), [Gmail](https://workspace.google.com/products/gmail/), [Google Calendar](https://workspace.google.com/products/calendar/) and Apps Script.
 
-**Live booking page:** [Book a meeting](YOUR_WEB_APP_URL)
-**Demo video:** [Watch the 2-minute demo](YOUR_VIDEO_LINK)
+### Contents
+- [The problem](#the-problem)
+- [Features](#features)
+- [Architecture](#architecture)
+- [How a meeting flows through the system](#how-a-meeting-flows-through-the-system)
+- [Results: AI vs keyword matching](#results-ai-vs-keyword-matching)
+- [Tech stack](#tech-stack)
+- [Project structure](#project-structure)
+- [Setup](#setup)
+- [Challenges and how I solved them](#challenges-and-how-i-solved-them)
+- [Limitations and future work](#limitations-and-future-work)
+- [Author](#author)
 
 ---
 
@@ -30,15 +40,15 @@ This project automates that whole loop, while keeping a human in control of the 
 - The organiser gets an email with a one-click review page to **Approve** or **Decline**
 - Approval creates the Calendar event and sends the confirmation; declining sends a polite email and frees the slot
 - Requests left unanswered for 24 hours **expire** automatically
-- Can be switched off for instant booking (`REQUIRE_APPROVAL: false`)
+- Can be switched off for instant booking (`REQUIRE_APPROVAL: false` in [`config.js`](config.js))
 
-**Automation (runs every 5 minutes)**
+**Automation (runs every 5 minutes on a [time-driven trigger](https://developers.google.com/apps-script/guides/triggers/installable))**
 - Creates Google Calendar events and invites participants
 - Sends confirmation emails and a reminder 1 hour before
 - Changing a meeting's time in the sheet moves the Calendar event, emails the participant, and resets the reminder
 - Marks meetings Completed once they end
 
-**AI reply understanding (Gemini)**
+**AI reply understanding ([Gemini API](https://ai.google.dev/gemini-api/docs))**
 - Reads replies to meeting emails and classifies them as **cancel, reschedule, confirm, question, or other**
 - Cancels automatically when confident, and sends unsure cases to the organiser instead (human in the loop)
 - Forwards reschedule requests and questions to the organiser, trimmed to just the new message
@@ -78,7 +88,7 @@ flowchart TB
 
 **Three layers:**
 1. **Entry points:** the booking page (visitors), the admin dashboard (organiser), and a time trigger that runs the automation every 5 minutes.
-2. **Logic:** Apps Script server code. The pages call it through `google.script.run`.
+2. **Logic:** Apps Script server code. The pages are served by [`HtmlService`](https://developers.google.com/apps-script/guides/html) as a [web app](https://developers.google.com/apps-script/guides/web) and call the server through [`google.script.run`](https://developers.google.com/apps-script/guides/html/reference/run).
 3. **Google services:** Sheets is the database and audit log, Calendar holds events and busy times, Gmail sends and reads email, and Gemini understands replies.
 
 ---
@@ -111,7 +121,7 @@ Visitor books a slot ──► Status: Pending (slot held)
 
 ## Results: AI vs keyword matching
 
-The original version detected cancellations by looking for phrases like "can't attend". I measured both methods on **30 realistic replies**, each labelled with the correct answer and including deliberately tricky ones (`measureAiAccuracy()` in `tests.js`).
+The original version detected cancellations by looking for phrases like "can't attend". I measured both methods on **30 realistic replies**, each labelled with the correct answer and including deliberately tricky ones (`measureAiAccuracy()` in [`test.js`](test.js)).
 
 | | Gemini AI | Keyword matching |
 |---|---|---|
@@ -132,13 +142,13 @@ Examples that keyword matching gets wrong:
 
 | Layer | Technology |
 |---|---|
-| Backend | Google Apps Script (JavaScript, V8 runtime) |
-| Frontend | HTML, CSS, vanilla JavaScript served by `HtmlService` |
-| Database | Google Sheets |
-| Integrations | Google Calendar, Gmail, Gemini API (`UrlFetchApp`) |
-| Concurrency | `LockService` (prevents double booking and duplicate emails) |
-| Secrets | Script Properties (API key and admin key are never in the code) |
-| Version control | Git, GitHub, `clasp` |
+| Backend | [Google Apps Script](https://developers.google.com/apps-script) (JavaScript, [V8 runtime](https://developers.google.com/apps-script/guides/v8-runtime)) |
+| Frontend | HTML, CSS, vanilla JavaScript served by [`HtmlService`](https://developers.google.com/apps-script/reference/html/html-service) |
+| Database | Google Sheets via [`SpreadsheetApp`](https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app) |
+| Integrations | [`CalendarApp`](https://developers.google.com/apps-script/reference/calendar/calendar-app), [`GmailApp`](https://developers.google.com/apps-script/reference/gmail/gmail-app), [Gemini API](https://ai.google.dev/gemini-api/docs) via [`UrlFetchApp`](https://developers.google.com/apps-script/reference/url-fetch/url-fetch-app) |
+| Concurrency | [`LockService`](https://developers.google.com/apps-script/reference/lock/lock-service) (prevents double booking and duplicate emails) |
+| Secrets | [Script Properties](https://developers.google.com/apps-script/guides/properties) (API key and admin key are never in the code) |
+| Version control | Git, GitHub, [`clasp`](https://github.com/google/clasp) |
 
 ---
 
@@ -146,15 +156,15 @@ Examples that keyword matching gets wrong:
 
 | File | What it does |
 |---|---|
-| `config.js` | All settings: sheet names, column positions, booking hours, AI model, limits |
-| `Code.js` | Main automation: meetings, reminders, rescheduling, reply handling, AI calls |
-| `webapp.js` | Web app routes, free slots, booking, approve / decline, expiry |
-| `dashboard.js` | Admin dashboard data and actions (cancel, change time, mark done) |
-| `booking.html` | Public booking page |
-| `review.html` | Approve / decline page for one request |
-| `admin.html` | Admin dashboard |
-| `tests.js` | Safe test functions, including the AI accuracy test |
-| `appsscript.json` | Manifest: time zone, permissions, web app settings |
+| [`config.js`](config.js) | All settings: sheet names, column positions, booking hours, AI model, limits |
+| [`Code.js`](Code.js) | Main automation: meetings, reminders, rescheduling, reply handling, AI calls |
+| [`webapp.js`](webapp.js) | Web app routes, free slots, booking, approve / decline, expiry |
+| [`dashboard.js`](dashboard.js) | Admin dashboard data and actions (cancel, change time, mark done) |
+| [`booking.html`](booking.html) | Public booking page |
+| [`review.html`](review.html) | Approve / decline page for one request |
+| [`admin.html`](admin.html) | Admin dashboard |
+| [`test.js`](test.js) | Safe test functions, including the AI accuracy test |
+| [`appsscript.json`](appsscript.json) | Manifest: time zone, permissions, web app settings |
 
 ### Sheet structure
 
@@ -174,17 +184,17 @@ Statuses: `Pending`, `Scheduled`, `Completed`, `Cancelled`, `Declined`, `Expired
 ## Setup
 
 1. **Create the Google Sheet** with three tabs: `Meetings` (headers as above), `Automation logs`, and `Email Replies` (created automatically).
-2. **Open Extensions → Apps Script** and add the files from this repo (script files without `.js`, HTML files with the same names).
+2. **Open Extensions → Apps Script** ([how to](https://developers.google.com/apps-script/guides/bound)) and add the files from this repo (script files without `.js`, HTML files with the same names).
 3. **Show the manifest:** Project Settings → tick *Show "appsscript.json"*, then replace it with the one in this repo.
-4. **Add your Gemini API key:** get a free key from Google AI Studio, then Project Settings → Script Properties → add `GEMINI_API_KEY`.
-5. **Edit `config.js`:** set `ORGANISER_EMAIL`, `BOOKING.HOST_NAME` and `BOOKING.DEFAULT_MEETING_LINK`.
-6. **Add triggers** (clock icon): `processMeetings` and `processReplies`, time-driven, every 5 minutes.
-7. **Deploy:** Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. The URL is your booking page.
+4. **Add your Gemini API key:** get a free key from [Google AI Studio](https://aistudio.google.com/apikey), then Project Settings → Script Properties → add `GEMINI_API_KEY`.
+5. **Edit [`config.js`](config.js):** set `ORGANISER_EMAIL`, `BOOKING.HOST_NAME` and `BOOKING.DEFAULT_MEETING_LINK`.
+6. **Add [triggers](https://developers.google.com/apps-script/guides/triggers/installable)** (clock icon): `processMeetings` and `processReplies`, time-driven, every 5 minutes.
+7. **Deploy as a [web app](https://developers.google.com/apps-script/guides/web):** Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. The URL is your booking page.
 8. **Get your dashboard link:** run `showAdminLink()` and open the link it logs. Keep it private.
 
 After changing code, update the deployment (Manage deployments → Edit → New version) so the web app uses it.
 
-### Key settings (`config.js`)
+### Key settings ([`config.js`](config.js))
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -202,13 +212,13 @@ After changing code, update the deployment (Manage deployments → Edit → New 
 
 | Challenge | Solution |
 |---|---|
-| The script runs every 5 minutes, so tasks could repeat | **Idempotent** processing: each step writes a flag (Email Sent, Reminder Sent, Event ID) and is skipped once done |
-| Cancelled meetings were being reset to Scheduled and still got reminders | Status is treated as a **state machine**; finished meetings are never touched again |
+| The script runs every 5 minutes, so tasks could repeat | **[Idempotent](https://en.wikipedia.org/wiki/Idempotence)** processing: each step writes a flag (Email Sent, Reminder Sent, Event ID) and is skipped once done |
+| Cancelled meetings were being reset to Scheduled and still got reminders | Status is treated as a **[state machine](https://en.wikipedia.org/wiki/Finite-state_machine)**; finished meetings are never touched again |
 | Times read from Sheets can be a few minutes off | Time-only cells are stored as 1899 dates with a historical time-zone offset; the code reads the displayed text instead |
-| Two people booking the same slot at the same moment (race condition) | A script **lock** plus a server-side re-check of the slot before saving |
+| Two people booking the same slot at the same moment (race condition) | A script **[lock](https://developers.google.com/apps-script/reference/lock/lock-service)** plus a server-side re-check of the slot before saving |
 | Keyword matching cancelled meetings people wanted to keep | Gemini intent detection, a confidence threshold, and a human in the loop |
-| Gemini occasionally overloaded (HTTP 503) | **Retry with backoff** (2 s, then 4 s), then fall back to keywords |
-| Visitor text starting with `=` became a spreadsheet formula (formula injection) | Visitor input is always stored as plain text |
+| Gemini occasionally overloaded (HTTP 503) | **[Retry with backoff](https://en.wikipedia.org/wiki/Exponential_backoff)** (2 s, then 4 s), then fall back to keywords |
+| Visitor text starting with `=` became a spreadsheet formula ([formula injection](https://community.owasp.org/attacks/CSV_Injection)) | Visitor input is always stored as plain text |
 | Anyone could cancel any meeting by email | Only the meeting's own participant can act on it |
 | One bad row or email stopped the whole run | Errors are caught per row and per email, logged, and retried next run |
 
@@ -220,7 +230,7 @@ After changing code, update the deployment (Manage deployments → Edit → New 
 - **Automatic Google Meet links** per meeting instead of one fixed link
 - **Multiple participants** and **multiple hosts / meeting types**
 - **Treat a "Declined" Calendar RSVP as a cancellation**
-- Free Gmail accounts can send about 100 emails a day, which limits volume
+- Free Gmail accounts have [daily email quotas](https://developers.google.com/apps-script/guides/services/quotas), which limits volume
 
 ---
 
@@ -228,4 +238,4 @@ After changing code, update the deployment (Manage deployments → Edit → New 
 
 **Bharti Thakran**
 B.Tech, Instrumentation and Control Engineering, Netaji Subhas University of Technology (NSUT), Delhi
-[LinkedIn](YOUR_LINKEDIN_URL) · [GitHub](https://github.com/bhartithakran1)
+[GitHub](https://github.com/bhartithakran1)
